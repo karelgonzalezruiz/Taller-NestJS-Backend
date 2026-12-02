@@ -1,0 +1,57 @@
+@api = http://localhost:3000/api
+
+### 1. Crear foto sin token: 401 Token no proporcionado
+POST {{api}}/fotos
+Content-Type: application/json
+
+{ "titulo": "Prueba sin sesión", "calificacion": 4, "ruta": "https://example.com/foto.jpg" }
+
+### 2. Registrar un usuario: 201, sin password y con rol usuario
+# @name registro
+POST {{api}}/auth/registro
+Content-Type: application/json
+
+{ "nombre": "Ana", "email": "ana{{$timestamp}}@album.test", "password": "Secreta123" }
+
+### 3. Repetir el correo registrado: 409 El registro ya existe
+POST {{api}}/auth/registro
+Content-Type: application/json
+
+{ "nombre": "Ana", "email": "{{registro.response.body.$.email}}", "password": "Secreta123" }
+
+### 4. Login del usuario: 200 con access_token
+# @name loginUsuario
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{registro.response.body.$.email}}", "password": "Secreta123" }
+
+### Consultar el perfil con sesión: 200, sin password
+GET {{api}}/auth/perfil
+Authorization: Bearer {{loginUsuario.response.body.$.access_token}}
+
+### Crear una foto propia para comprobar los permisos: 201
+# @name crearFotoPrueba
+POST {{api}}/fotos
+Authorization: Bearer {{loginUsuario.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "titulo": "Prueba de permisos", "calificacion": 4, "ruta": "https://example.com/foto.jpg" }
+
+### 5. Eliminar con token de usuario: 403 No tienes permiso para esta acción
+DELETE {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
+Authorization: Bearer {{loginUsuario.response.body.$.access_token}}
+
+### Login del administrador agregado por npm run seed: 200
+# @name loginAdmin
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@album.com", "password": "Admin12345" }
+
+### 6. Eliminar la foto de prueba con token admin: 204 sin cuerpo
+DELETE {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.access_token}}
+
+### Comprobar la eliminación sin token: 404
+GET {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
