@@ -38,6 +38,41 @@ Content-Type: application/json
 
 { "titulo": "Prueba de permisos", "calificacion": 4, "ruta": "https://example.com/foto.jpg" }
 
+### Editar la foto propia: 200, el autor puede modificarla
+PATCH {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
+Authorization: Bearer {{loginUsuario.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "calificacion": 5 }
+
+### Registrar a otro usuario para probar la edición ajena: 201
+# @name registroOtro
+POST {{api}}/auth/registro
+Content-Type: application/json
+
+{ "nombre": "Beto", "email": "beto{{$timestamp}}@album.test", "password": "Secreta123" }
+
+### Login del otro usuario: 200 con access_token
+# @name loginOtro
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{registroOtro.response.body.$.email}}", "password": "Secreta123" }
+
+### Editar la foto ajena: 403 Solo el autor de la foto o un administrador puede editarla
+PATCH {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
+Authorization: Bearer {{loginOtro.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "titulo": "Intento ajeno" }
+
+### Enviar un autor en el cuerpo: 400 El campo autor no está permitido
+POST {{api}}/fotos
+Authorization: Bearer {{loginOtro.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "titulo": "Suplantación", "calificacion": 1, "ruta": "https://example.com/otra.jpg", "autor": { "id": 1 } }
+
 ### 5. Eliminar con token de usuario: 403 No tienes permiso para esta acción
 DELETE {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
 Authorization: Bearer {{loginUsuario.response.body.$.access_token}}
@@ -48,6 +83,13 @@ POST {{api}}/auth/login
 Content-Type: application/json
 
 { "email": "admin@album.com", "password": "Admin12345" }
+
+### Editar la foto ajena como administrador: 200, el autor se conserva
+PATCH {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}
+Authorization: Bearer {{loginAdmin.response.body.$.access_token}}
+Content-Type: application/json
+
+{ "titulo": "Editada por el administrador" }
 
 ### 6. Eliminar la foto de prueba con token admin: 204 sin cuerpo
 DELETE {{api}}/fotos/{{crearFotoPrueba.response.body.$.id}}

@@ -14,7 +14,9 @@ La creación y edición de fotos también se ampliaron para recibir `albumId` y 
 
 Luego se completó el CRUD de álbumes con nombres únicos y se incorporó el manejo de errores de PostgreSQL: un nombre duplicado devuelve `409` y una referencia inexistente devuelve `400`. Al eliminar un álbum, sus fotos permanecen con `album: null`. Las validaciones, las operaciones con relaciones y este comportamiento están documentados en [Pruebas de CRUD, validación y errores](Pruebas%20-%20Taller_NestJS-Backend-CRUD.pdf).
 
-El avance más reciente incorpora usuarios, registro, inicio de sesión y consulta del perfil autenticado. Las contraseñas se guardan como hashes bcrypt y el login entrega un JWT con el identificador, correo y rol del usuario. Los guards globales comprueban primero la autenticación y después los permisos: las consultas de fotos son públicas, crear y editar exige sesión, y eliminar requiere el rol `admin`. El seed incorpora un administrador de prueba y las pruebas E2E verifican el flujo completo con PostgreSQL.
+Después se incorporaron usuarios, registro, inicio de sesión y consulta del perfil autenticado. Las contraseñas se guardan como hashes bcrypt y el login entrega un JWT con el identificador, correo y rol del usuario. Los guards globales comprueban primero la autenticación y después los permisos: las consultas de fotos son públicas, crear y editar exige sesión, y eliminar requiere el rol `admin`. El seed incorpora un administrador de prueba y las pruebas E2E verifican el flujo completo con PostgreSQL.
+
+El avance más reciente relaciona cada foto con su autor. Al crear una foto, la API la asigna al usuario que inició sesión, tomando su identificador del token. La edición quedó reservada al autor de la foto y a los administradores; cualquier otro usuario recibe `403`. Para obtener el usuario autenticado en los controladores se añadió el decorador `@UsuarioActual()`, y las pruebas E2E comprueban estos permisos con PostgreSQL.
 
 ## Tecnologías
 
@@ -45,7 +47,7 @@ backend/
 │   │   ├── auth.module.ts         # Configuración de JWT y guards globales
 │   │   ├── auth.guard.ts          # Verificación del token Bearer
 │   │   ├── roles.guard.ts         # Autorización por rol
-│   │   ├── decorators.ts          # @Public() y @Roles()
+│   │   ├── decorators.ts          # @Public(), @Roles() y @UsuarioActual()
 │   │   └── *.spec.ts              # Pruebas de autenticación, roles y rutas
 │   ├── fotos/
 │   │   ├── dto/                  # CreateFotoDto, UpdateFotoDto y QueryFotosDto
@@ -53,7 +55,7 @@ backend/
 │   │   │   ├── foto.entity.ts
 │   │   │   └── etiqueta.entity.ts
 │   │   ├── fotos.controller.ts
-│   │   ├── fotos.controller.spec.ts # Permisos de las rutas de fotos
+│   │   ├── fotos.controller.spec.ts # Permisos de las rutas de fotos y autor del token
 │   │   ├── fotos.service.ts
 │   │   └── fotos.module.ts
 │   ├── usuarios/
@@ -70,7 +72,7 @@ backend/
 │   ├── main.ts                    # Prefijo /api e inicio del servidor
 │   └── seed.ts                    # Datos de ejemplo y administrador
 ├── test/app.e2e-spec.ts
-├── test/auth.e2e-spec.ts           # Flujo real de autenticación y permisos
+├── test/auth.e2e-spec.ts           # Flujo real de autenticación, permisos y autoría
 ├── test/metadata-plugin.ts        # Metadatos de decoradores para Vitest
 ├── api.http                      # Peticiones para REST Client
 ├── auth.http                     # Registro, login, perfil y permisos de fotos
@@ -85,16 +87,17 @@ backend/
 
 ## Modelo de datos
 
-La entidad `Foto` contiene `id`, `titulo`, `descripcion`, `calificacion`, `ruta`, `fotografo`, `creadoEn` y `actualizadoEn`, además de las relaciones `album` y `etiquetas`. La descripción y el fotógrafo son opcionales. La base conserva el valor predeterminado `0` para la calificación, pero el DTO de creación exige enviarla entre `0` y `5`.
+La entidad `Foto` contiene `id`, `titulo`, `descripcion`, `calificacion`, `ruta`, `fotografo`, `creadoEn` y `actualizadoEn`, además de las relaciones `album`, `etiquetas` y `autor`. La descripción y el fotógrafo son opcionales. La base conserva el valor predeterminado `0` para la calificación, pero el DTO de creación exige enviarla entre `0` y `5`.
 
-La entidad `Usuario` contiene `id`, `nombre` de hasta 80 caracteres, `email` único, `password`, `rol` y `createdAt`. Los roles disponibles son `usuario` y `admin`; el registro asigna `usuario` de forma predeterminada. La contraseña usa un hash bcrypt con factor de costo `10`, se excluye de las consultas habituales mediante `select: false` y no se devuelve al registrar un usuario ni al consultar su perfil.
+La entidad `Usuario` contiene `id`, `nombre` de hasta 80 caracteres, `email` único, `password`, `rol`, `createdAt` y la colección `fotos`. Los roles disponibles son `usuario` y `admin`; el registro asigna `usuario` de forma predeterminada. La contraseña usa un hash bcrypt con factor de costo `10`, se excluye de las consultas habituales mediante `select: false` y no se devuelve al registrar un usuario ni al consultar su perfil.
 
 ### Relaciones
 
 - **Álbum y fotos (1:N):** un `Album` tiene `id`, `nombre` único y la colección `fotos`. Cada foto puede pertenecer a un álbum o tener la relación en `null`. Al eliminar un álbum, sus fotos se conservan y la relación queda en `null`.
 - **Fotos y etiquetas (N:M):** una `Etiqueta` tiene `id`, `texto` único y su colección `fotos`. Una foto puede tener varias etiquetas y una etiqueta puede estar asociada a varias fotos. La tabla intermedia `foto_etiquetas` registra estas asociaciones usando las columnas `fotoId` y `etiqueta_id`.
+- **Usuario y fotos (1:N):** cada foto guarda a su autor en la columna `autorId` y un usuario puede ser autor de muchas fotos. El autor se asigna al crear la foto con el usuario del token. Al eliminar un usuario, sus fotos se conservan con `autor: null`.
 
-El listado y la consulta individual de fotos cargan el álbum y las etiquetas. La consulta de fotos de un álbum devuelve el objeto del álbum con su colección `fotos`.
+El listado y la consulta individual de fotos cargan el álbum, las etiquetas y el autor. Como estas consultas son públicas, del autor solo se devuelven `id` y `nombre`; el correo no se muestra. La consulta de fotos de un álbum devuelve el objeto del álbum con su colección `fotos`.
 
 ## Rutas de la API
 
@@ -104,9 +107,9 @@ El listado y la consulta individual de fotos cargan el álbum y las etiquetas. L
 | `POST` | `/api/auth/login` | Valida credenciales y devuelve `access_token` | Público | `200`, `400`, `401` |
 | `GET` | `/api/auth/perfil` | Consulta los datos del usuario autenticado | Sesión | `200`, `401` |
 | `GET` | `/api/fotos` | Lista fotos con filtros y paginación | Público | `200`, `400` |
-| `GET` | `/api/fotos/:id` | Consulta una foto con su álbum y etiquetas | Público | `200`, `400`, `404` |
-| `POST` | `/api/fotos` | Crea una foto con álbum y etiquetas opcionales | Sesión | `201`, `400`, `401` |
-| `PATCH` | `/api/fotos/:id` | Actualiza los campos enviados | Sesión | `200`, `400`, `401`, `404` |
+| `GET` | `/api/fotos/:id` | Consulta una foto con su álbum, etiquetas y autor | Público | `200`, `400`, `404` |
+| `POST` | `/api/fotos` | Crea una foto con álbum y etiquetas opcionales; el autor es el usuario del token | Sesión | `201`, `400`, `401` |
+| `PATCH` | `/api/fotos/:id` | Actualiza los campos enviados | Autor o `admin` | `200`, `400`, `401`, `403`, `404` |
 | `DELETE` | `/api/fotos/:id` | Elimina una foto, sin cuerpo de respuesta | `admin` | `204`, `400`, `401`, `403`, `404` |
 | `GET` | `/api/albumes` | Lista los álbumes ordenados por `id` | Público | `200` |
 | `GET` | `/api/albumes/:id` | Consulta un álbum | Público | `200`, `400`, `404` |
@@ -129,14 +132,16 @@ Authorization: Bearer <access_token>
 
 `AuthGuard` verifica la firma y la expiración, y guarda el payload en `request.usuario`. Este contiene `sub` (id del usuario), `email`, `rol`, `iat` y `exp`. La consulta del perfil usa `sub` para buscar al usuario en la base de datos. `RolesGuard` consulta el rol del payload para decidir si permite la operación.
 
-La ausencia del token produce `401` con `Token no proporcionado`; un token inválido o expirado produce `401` con `Token inválido o expirado`. El login con credenciales incorrectas devuelve `401` con `Credenciales incorrectas`. Si el token es válido pero el rol no alcanza, la respuesta es `403` con `No tienes permiso para esta acción`.
+El decorador `@UsuarioActual()`, creado con `createParamDecorator`, entrega ese payload como parámetro de los métodos del controlador, sin repetir `request.usuario`. Lo usan la consulta del perfil y las rutas para crear y editar fotos. Al crear, el servicio asigna `autor: { id: usuario.sub }`. Al editar, compara el autor de la foto con `sub` y, si el usuario no es el autor ni tiene el rol `admin`, lanza `ForbiddenException` antes de aplicar cambios.
+
+La ausencia del token produce `401` con `Token no proporcionado`; un token inválido o expirado produce `401` con `Token inválido o expirado`. El login con credenciales incorrectas devuelve `401` con `Credenciales incorrectas`. Si el token es válido pero el rol no alcanza, la respuesta es `403` con `No tienes permiso para esta acción`. Editar una foto ajena sin ser administrador devuelve `403` con `Solo el autor de la foto o un administrador puede editarla`.
 
 ### Validación de los cuerpos
 
 `CreateFotoDto`, `UpdateFotoDto`, `CreateAlbumDto`, `UpdateAlbumDto`, `RegistroDto` y `LoginDto` definen los datos aceptados. El `ValidationPipe` global transforma las consultas, valida las reglas y rechaza campos desconocidos con `400`. Los mensajes de validación se devuelven como una lista; las reglas de fotos y álbumes tienen mensajes en español.
 
 - Para crear una foto se necesitan `titulo` no vacío de hasta 100 caracteres, `calificacion` numérica entre `0` y `5` y `ruta` con una URL válida `http` o `https`.
-- `descripcion` y `fotografo` son opcionales. `albumId` debe ser un entero positivo que corresponda a un álbum existente; se puede omitir o enviar `null` para una foto sin álbum.
+- `descripcion` y `fotografo` son opcionales. `albumId` debe ser un entero positivo que corresponda a un álbum existente; se puede omitir o enviar `null` para una foto sin álbum. El autor no se envía en el cuerpo: `autor` o `autorId` se rechazan como campos no permitidos.
 - `etiquetas` recibe un arreglo de textos no vacíos de hasta 30 caracteres. Se recortan los espacios, se convierten a minúsculas y se eliminan los duplicados. Las etiquetas existentes se reutilizan y las nuevas se crean.
 - En `PATCH`, `PartialType` permite omitir campos sin modificar los valores guardados. Si se envían etiquetas, reemplazan las asociaciones anteriores; `[]` las vacía. `albumId: null` quita el álbum, y `null` permite vaciar la descripción o el fotógrafo. Título, calificación, ruta y etiquetas no aceptan `null`.
 - Para un álbum se requiere un nombre no vacío de hasta 80 caracteres. Se recortan sus espacios y la base impide repetirlo, tanto al crear como al editar.
@@ -242,7 +247,7 @@ El script reinicia las tablas `foto_etiquetas`, `fotos`, `etiquetas` y `albumes`
 
 - 3 álbumes: Viajes, Guayaquil y Naturaleza.
 - 6 etiquetas: playa, ciudad, noche, cielo, montaña y río.
-- 20 fotos con calificación aleatoria entre `0` y `5`, imagen de Picsum, un álbum y una o dos etiquetas distintas.
+- 20 fotos con calificación aleatoria entre `0` y `5`, imagen de Picsum, un álbum, una o dos etiquetas distintas y el administrador como autor.
 - Un administrador de prueba con correo `admin@album.com`, contraseña `Admin12345` y rol `admin`. La contraseña se guarda con bcrypt. Si el correo ya existe, el seed actualiza esa cuenta sin duplicarla; los demás usuarios se conservan.
 
 **Este comando elimina los datos existentes y debe usarse únicamente para reiniciar los datos de prueba.**
@@ -261,9 +266,14 @@ El archivo [auth.http](auth.http) comprueba el flujo de autenticación y permiso
 | Registrar un usuario | `201`, sin contraseña en la respuesta |
 | Registrar el mismo correo | `409` |
 | Iniciar sesión | `200` con `access_token` |
-| Consultar el perfil y crear una foto con sesión | `200` y `201` |
-| Eliminar esa foto con el token del usuario | `403` |
-| Iniciar sesión como administrador y eliminar esa foto | `200` y `204` sin cuerpo |
+| Consultar el perfil y crear una foto con sesión | `200` y `201`, con el usuario como autor |
+| Editar la foto propia | `200` |
+| Registrar e iniciar sesión con otro usuario | `201` y `200` |
+| Editar la foto ajena con el otro usuario | `403` |
+| Enviar `autor` en el cuerpo al crear | `400` |
+| Eliminar la foto con el token del primer usuario | `403` |
+| Iniciar sesión como administrador y editar la foto ajena | `200` y `200`, con el mismo autor |
+| Eliminar esa foto como administrador | `204` sin cuerpo |
 | Consultar la foto eliminada | `404` |
 
 El administrador debe estar creado con el seed para las peticiones manuales. El archivo elimina únicamente la foto creada por la propia prueba.
@@ -355,9 +365,9 @@ Repetir un nombre al crear o editar devuelve `409`. Eliminar un álbum devuelve 
 | `npm run test:e2e` | Ejecuta las pruebas de extremo a extremo con PostgreSQL |
 | `npm run test:e2e -- auth` | Ejecuta únicamente el seed de administrador y el flujo E2E de autenticación y roles |
 
-Las pruebas de `src` comprueban el controlador de ejemplo, el filtro de errores, los servicios de autenticación, los guards globales y los permisos de las rutas reales de autenticación y fotos. Cubren hashes bcrypt, JWT válidos, inválidos y expirados, prioridad de los metadatos y respuestas `401` y `403`.
+Las pruebas de `src` comprueban el controlador de ejemplo, el filtro de errores, los servicios de autenticación, los guards globales, el decorador `@UsuarioActual()` y los permisos de las rutas reales de autenticación y fotos, incluido el uso del `sub` del token como autor. Cubren hashes bcrypt, JWT válidos, inválidos y expirados, prioridad de los metadatos y respuestas `401` y `403`.
 
-Las E2E de `test/app.e2e-spec.ts` verifican validaciones, CRUD de fotos y álbumes, etiquetas, transacciones y regresiones de filtros, orden y paginación. Las de `test/auth.e2e-spec.ts` usan los módulos reales de autenticación y fotos con PostgreSQL: comprueban el seed de administrador sin duplicados, registro, correo duplicado, login, perfil sin contraseña y eliminación según el rol.
+Las E2E de `test/app.e2e-spec.ts` verifican validaciones, CRUD de fotos y álbumes, etiquetas, transacciones y regresiones de filtros, orden y paginación. Las de `test/auth.e2e-spec.ts` usan los módulos reales de autenticación y fotos con PostgreSQL: comprueban el seed de administrador sin duplicados, registro, correo duplicado, login, perfil sin contraseña, eliminación según el rol, autor asignado al crear y edición permitida solo al autor o a un administrador. Como `test/app.e2e-spec.ts` no carga `AuthModule`, simula la sesión de un administrador para probar el CRUD.
 
 Las E2E usan un esquema temporal con un identificador único que se elimina al terminar; no usan las tablas de desarrollo. Por defecto se conectan a la misma instalación local de PostgreSQL. Se puede elegir otra conexión con `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER`, `TEST_DB_PASSWORD` y `TEST_DB_NAME`. El usuario de pruebas debe poder crear y eliminar su esquema temporal.
 

@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 import type { Relation } from 'typeorm';
 import { Album } from '../../albumes/entities/album.entity.js';
+import { Usuario } from '../../usuarios/entities/usuario.entity.js';
 import { Etiqueta } from './etiqueta.entity.js';
 
 @Entity('fotos')
@@ -43,6 +44,13 @@ export class Foto {
     nullable: true,
   })
   album: Relation<Album> | null;
+
+  // N:1 Cada foto pertenece al usuario que la creó.
+  @ManyToOne(() => Usuario, (usuario) => usuario.fotos, {
+    onDelete: 'SET NULL',
+    nullable: true,
+  })
+  autor: Relation<Usuario> | null;
 
   @ManyToMany(() => Etiqueta, (etiqueta) => etiqueta.fotos)
   @JoinTable({

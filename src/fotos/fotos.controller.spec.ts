@@ -103,6 +103,61 @@ describe('Permisos de FotosController', () => {
     },
   );
 
+  it('crea la foto con el id del token como autor', async () => {
+    const token = await jwtService.signAsync({
+      sub: 7,
+      email: 'ana@example.com',
+      rol: Rol.USUARIO,
+    });
+    const datos = {
+      titulo: foto.titulo,
+      calificacion: foto.calificacion,
+      ruta: foto.ruta,
+    };
+    fotosService.create.mockResolvedValue(foto);
+    await request(app.getHttpServer())
+      .post('/api/fotos')
+      .set('Authorization', `Bearer ${token}`)
+      .send(datos)
+      .expect(201);
+    expect(fotosService.create).toHaveBeenCalledWith(datos, 7);
+  });
+
+  it('rechaza un autor enviado en el cuerpo con 400', async () => {
+    const token = await jwtService.signAsync({
+      sub: 7,
+      email: 'ana@example.com',
+      rol: Rol.USUARIO,
+    });
+    await request(app.getHttpServer())
+      .post('/api/fotos')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        titulo: foto.titulo,
+        calificacion: foto.calificacion,
+        ruta: foto.ruta,
+        autor: { id: 1 },
+      })
+      .expect(400);
+    expect(fotosService.create).not.toHaveBeenCalled();
+  });
+
+  it('entrega el usuario del token al servicio al editar', async () => {
+    const usuario = { sub: 7, email: 'ana@example.com', rol: Rol.USUARIO };
+    const token = await jwtService.signAsync(usuario);
+    fotosService.update.mockResolvedValue(foto);
+    await request(app.getHttpServer())
+      .patch('/api/fotos/1')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ calificacion: 2 })
+      .expect(200);
+    expect(fotosService.update).toHaveBeenCalledWith(
+      1,
+      { calificacion: 2 },
+      expect.objectContaining(usuario),
+    );
+  });
+
   it('rechaza la eliminación por un usuario sin rol admin con 403', async () => {
     const token = await jwtService.signAsync({
       sub: 7,

@@ -1,4 +1,4 @@
-import { Controller, Get, Req } from '@nestjs/common';
+import { Controller, Get } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -6,9 +6,9 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { Rol, Usuario } from '../usuarios/entities/usuario.entity.js';
-import type { JwtPayload, RequestConUsuario } from './auth.guard.js';
+import type { JwtPayload } from './auth.guard.js';
 import { AuthModule } from './auth.module.js';
-import { Public, Roles } from './decorators.js';
+import { Public, Roles, UsuarioActual } from './decorators.js';
 
 @Controller('prueba-auth')
 class TestController {
@@ -19,8 +19,8 @@ class TestController {
   }
 
   @Get('privada')
-  privada(@Req() req: RequestConUsuario) {
-    return req.usuario;
+  privada(@UsuarioActual() usuario: JwtPayload) {
+    return usuario;
   }
 
   @Roles(Rol.ADMIN)

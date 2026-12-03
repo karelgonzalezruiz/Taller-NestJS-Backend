@@ -172,4 +172,93 @@ describe('Autenticación y roles con PostgreSQL', () => {
     expect(eliminada.text).toBe('');
     await api().get(rutaFoto).expect(404);
   });
+
+  it('asigna el autor al crear y solo permite editar al autor o a un admin', async () => {
+    const iniciarSesion = async (nombre: string, email: string) => {
+      const password = 'Secreta123';
+      const registro = await api()
+        .post('/api/auth/registro')
+        .send({ nombre, email, password })
+        .expect(201);
+      const login = await api()
+        .post('/api/auth/login')
+        .send({ email, password })
+        .expect(200);
+      return {
+        id: registro.body.id as number,
+        token: `Bearer ${login.body.access_token}`,
+      };
+    };
+    const autora = await iniciarSesion('Carla', 'carla@album.test');
+    const otro = await iniciarSesion('Beto', 'beto@album.test');
+    const loginAdmin = await api()
+      .post('/api/auth/login')
+      .send({ email: 'admin@album.com', password: 'Admin12345' })
+      .expect(200);
+    const tokenAdmin = `Bearer ${loginAdmin.body.access_token}`;
+
+    const creada = await api()
+      .post('/api/fotos')
+      .set('Authorization', autora.token)
+      .send({
+        titulo: 'Foto de Carla',
+        calificacion: 3,
+        ruta: 'https://example.com/carla.jpg',
+      })
+      .expect(201);
+    expect(creada.body.autor).toEqual({ id: autora.id, nombre: 'Carla' });
+    const rutaFoto = `/api/fotos/${creada.body.id}`;
+
+    const publica = await api().get(rutaFoto).expect(200);
+    expect(publica.body.autor).toEqual({ id: autora.id, nombre: 'Carla' });
+
+    const ajena = await api()
+      .patch(rutaFoto)
+      .set('Authorization', otro.token)
+      .send({ titulo: 'Intento ajeno' })
+      .expect(403);
+    expect(ajena.body.message).toBe(
+      'Solo el autor de la foto o un administrador puede editarla',
+    );
+    const sinCambios = await api().get(rutaFoto).expect(200);
+    expect(sinCambios.body.titulo).toBe('Foto de Carla');
+
+    await api()
+      .patch(rutaFoto)
+      .set('Authorization', otro.token)
+      .send({ etiquetas: ['no_debe_crearse'] })
+      .expect(403);
+    expect(
+      await ds.getRepository(Etiqueta).countBy({ texto: 'no_debe_crearse' }),
+    ).toBe(0);
+
+    const propia = await api()
+      .patch(rutaFoto)
+      .set('Authorization', autora.token)
+      .send({ titulo: 'Editada por su autora' })
+      .expect(200);
+    expect(propia.body.titulo).toBe('Editada por su autora');
+
+    const porAdmin = await api()
+      .patch(rutaFoto)
+      .set('Authorization', tokenAdmin)
+      .send({ calificacion: 5 })
+      .expect(200);
+    expect(porAdmin.body).toMatchObject({
+      titulo: 'Editada por su autora',
+      calificacion: 5,
+      autor: { id: autora.id, nombre: 'Carla' },
+    });
+
+    await api()
+      .post('/api/fotos')
+      .set('Authorization', otro.token)
+      .send({
+        titulo: 'Suplantación',
+        calificacion: 1,
+        ruta: 'https://example.com/otra.jpg',
+        autor: { id: autora.id },
+      })
+      .expect(400);
+  });
 });

@@ -1,4 +1,12 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import type { Relation } from 'typeorm';
+import { Foto } from '../../fotos/entities/foto.entity.js';
 
 export enum Rol {
   ADMIN = 'admin',
@@ -24,4 +32,8 @@ export class Usuario {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  // 1:N Un usuario es autor de muchas fotos.
+  @OneToMany(() => Foto, (foto) => foto.autor)
+  fotos: Relation<Foto>[];
 }

@@ -1,15 +1,34 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, In, Repository } from 'typeorm';
+import type { FindOptionsRelations } from 'typeorm';
+import type { JwtPayload } from '../auth/auth.guard.js';
+import { Rol } from '../usuarios/entities/usuario.entity.js';
 import { Foto } from './entities/foto.entity.js';
 import { Etiqueta } from './entities/etiqueta.entity.js';
 import type { CreateFotoDto } from './dto/create-foto.dto.js';
 import type { UpdateFotoDto } from './dto/update-foto.dto.js';
 import type { QueryFotosDto } from './dto/query-fotos.dto.js';
+
+const RELACIONES: FindOptionsRelations<Foto> = {
+  album: true,
+  etiquetas: true,
+  autor: true,
+};
+
+// Las consultas de fotos son públicas: del autor solo se muestran el id y el nombre.
+function conAutorPublico(foto: Foto): Foto {
+  if (foto.autor) {
+    const { id, nombre } = foto.autor;
+    foto.autor = { id, nombre } as Foto['autor'];
+  }
+  return foto;
+}
 
 @Injectable()
 export class FotosService {
@@ -36,28 +55,32 @@ export class FotosService {
       order: orden
         ? { calificacion: orden === 'asc' ? 'ASC' : 'DESC', id: 'ASC' }
         : { id: 'ASC' },
-      relations: { album: true, etiquetas: true },
+      relations: RELACIONES,
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { data, total, page, limit };
+    return { data: data.map(conAutorPublico), total, page, limit };
   }
 
   async findOne(id: number, fotosRepo = this.fotosRepo): Promise<Foto> {
     const foto = await fotosRepo.findOne({
       where: { id },
-      relations: { album: true, etiquetas: true },
+      relations: RELACIONES,
     });
     if (!foto) throw new NotFoundException(`Foto ${id} no encontrada`);
-    return foto;
+    return conAutorPublico(foto);
   }
 
-  create({ albumId, etiquetas, ...datos }: CreateFotoDto): Promise<Foto> {
+  create(
+    { albumId, etiquetas, ...datos }: CreateFotoDto,
+    autorId: number,
+  ): Promise<Foto> {
     return this.fotosRepo.manager.transaction(async (manager) => {
       const fotosRepo = manager.getRepository(Foto);
       const foto = fotosRepo.create({
         ...datos,
         album: albumId == null ? null : { id: albumId },
+        autor: { id: autorId },
         etiquetas: await this.buscarOCrearEtiquetas(
           etiquetas,
           manager.getRepository(Etiqueta),
@@ -71,10 +94,17 @@ export class FotosService {
   update(
     id: number,
     { albumId, etiquetas, ...datos }: UpdateFotoDto,
+    usuario: JwtPayload,
   ): Promise<Foto> {
     return this.fotosRepo.manager.transaction(async (manager) => {
       const fotosRepo = manager.getRepository(Foto);
       const foto = await this.findOne(id, fotosRepo);
+      const esAutor = foto.autor?.id === usuario.sub;
+      if (!esAutor && usuario.rol !== Rol.ADMIN) {
+        throw new ForbiddenException(
+          'Solo el autor de la foto o un administrador puede editarla',
+        );
+      }
       Object.assign(foto, datos);
       if (albumId !== undefined) {
         foto.album =

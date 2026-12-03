@@ -2,15 +2,18 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
+import type { NextFunction, Response } from 'express';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AlbumesModule } from '../src/albumes/albumes.module.js';
+import type { RequestConUsuario } from '../src/auth/auth.guard.js';
 import { Album } from '../src/albumes/entities/album.entity.js';
 import { FotosModule } from '../src/fotos/fotos.module.js';
 import { Foto } from '../src/fotos/entities/foto.entity.js';
 import { Etiqueta } from '../src/fotos/entities/etiqueta.entity.js';
 import { configureApp } from '../src/configure-app.js';
+import { Rol, Usuario } from '../src/usuarios/entities/usuario.entity.js';
 
 describe('API de fotos y álbumes (PostgreSQL)', () => {
   const schema = `sesion5_test_${randomUUID().replaceAll('-', '')}`;
@@ -36,7 +39,7 @@ describe('API de fotos y álbumes (PostgreSQL)', () => {
         TypeOrmModule.forRoot({
           ...connection,
           schema,
-          entities: [Foto, Album, Etiqueta],
+          entities: [Foto, Album, Etiqueta, Usuario],
           synchronize: true,
           retryAttempts: 0,
         }),
@@ -45,6 +48,11 @@ describe('API de fotos y álbumes (PostgreSQL)', () => {
       ],
     }).compile();
     app = moduleFixture.createNestApplication();
+    // Estas pruebas no cargan AuthModule: se simula la sesión de un administrador.
+    app.use((req: RequestConUsuario, _res: Response, next: NextFunction) => {
+      req.usuario = { sub: 1, email: 'admin@album.test', rol: Rol.ADMIN };
+      next();
+    });
     configureApp(app);
     await app.init();
     ds = app.get(DataSource);
@@ -53,8 +61,14 @@ describe('API de fotos y álbumes (PostgreSQL)', () => {
   beforeEach(async () => {
     // Todas las tablas están calificadas con el esquema temporal de esta ejecución.
     await ds.query(
-      `TRUNCATE "${schema}".foto_etiquetas, "${schema}".fotos, "${schema}".etiquetas, "${schema}".albumes RESTART IDENTITY CASCADE`,
+      `TRUNCATE "${schema}".foto_etiquetas, "${schema}".fotos, "${schema}".etiquetas, "${schema}".albumes, "${schema}".usuarios RESTART IDENTITY CASCADE`,
     );
+    await ds.getRepository(Usuario).save({
+      nombre: 'Administrador',
+      email: 'admin@album.test',
+      password: 'sin-uso-en-estas-pruebas',
+      rol: Rol.ADMIN,
+    });
     const albumes = await ds
       .getRepository(Album)
       .save(

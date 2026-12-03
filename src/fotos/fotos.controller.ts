@@ -11,7 +11,8 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { Public, Roles } from '../auth/decorators.js';
+import type { JwtPayload } from '../auth/auth.guard.js';
+import { Public, Roles, UsuarioActual } from '../auth/decorators.js';
 import { Rol } from '../usuarios/entities/usuario.entity.js';
 import { FotosService } from './fotos.service.js';
 import { Foto } from './entities/foto.entity.js';
@@ -36,16 +37,20 @@ export class FotosController {
   }
 
   @Post()
-  create(@Body() dto: CreateFotoDto): Promise<Foto> {
-    return this.fotosService.create(dto);
+  create(
+    @Body() dto: CreateFotoDto,
+    @UsuarioActual() usuario: JwtPayload,
+  ): Promise<Foto> {
+    return this.fotosService.create(dto, usuario.sub);
   }
 
   @Patch(':id')
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateFotoDto,
+    @UsuarioActual() usuario: JwtPayload,
   ): Promise<Foto> {
-    return this.fotosService.update(id, dto);
+    return this.fotosService.update(id, dto, usuario);
   }
 
   @Roles(Rol.ADMIN)
